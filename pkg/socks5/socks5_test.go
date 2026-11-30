@@ -61,6 +61,29 @@ func parseLastJSONLogLine(t *testing.T, buf *bytes.Buffer) map[string]interface{
 	return entries[len(entries)-1]
 }
 
+// startTestServer serves s on a random loopback port and shuts it down when
+// the test ends, so tests can run repeatedly (-count) and in parallel.
+func startTestServer(t *testing.T, s *Server) string {
+	t.Helper()
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.serve(l)
+	}()
+	t.Cleanup(func() {
+		_ = s.Shutdown()
+		<-done
+	})
+
+	return l.Addr().String()
+}
+
 // testHandleConnect wraps handleConnect for tests that use the old signature
 func (s *Server) testHandleConnect(conn net.Conn, req *Request) error {
 	tracker := traffic.NewTracker()
@@ -152,13 +175,9 @@ func TestListenAndServe(t *testing.T) {
 	server := New(conf)
 	assert.NotNil(t, server)
 
-	go func() {
-		err := server.ListenAndServe("tcp", "127.0.0.1:12365")
-		assert.NoError(t, err)
-	}()
-	time.Sleep(10 * time.Millisecond)
+	serverAddr := startTestServer(t, server)
 
-	conn, err := net.Dial("tcp", "127.0.0.1:12365")
+	conn, err := net.Dial("tcp", serverAddr)
 	assert.NoError(t, err)
 
 	req := bytes.NewBuffer(nil)
@@ -215,13 +234,9 @@ func TestListenAndServe_InvalidCredentials(t *testing.T) {
 	server := New(conf)
 	assert.NotNil(t, server)
 
-	go func() {
-		err := server.ListenAndServe("tcp", "127.0.0.1:12366")
-		assert.NoError(t, err)
-	}()
-	time.Sleep(10 * time.Millisecond)
+	serverAddr := startTestServer(t, server)
 
-	conn, err := net.Dial("tcp", "127.0.0.1:12366")
+	conn, err := net.Dial("tcp", serverAddr)
 	assert.NoError(t, err)
 
 	req := bytes.NewBuffer(nil)
@@ -551,14 +566,9 @@ func TestListenAndServe_InvalidAuthType(t *testing.T) {
 	server := New(conf)
 	assert.NotNil(t, server)
 
-	go func() {
-		err := server.ListenAndServe("tcp", "127.0.0.1:12367")
-		assert.NoError(t, err)
+	serverAddr := startTestServer(t, server)
 
-	}()
-	time.Sleep(10 * time.Millisecond)
-
-	conn, err := net.Dial("tcp", "127.0.0.1:12367")
+	conn, err := net.Dial("tcp", serverAddr)
 	assert.NoError(t, err)
 
 	req := bytes.NewBuffer(nil)
@@ -598,13 +608,9 @@ func TestListenAndServe_InvalidVersion(t *testing.T) {
 	server := New(&Config{})
 	assert.NotNil(t, server)
 
-	go func() {
-		err := server.ListenAndServe("tcp", "127.0.0.1:12368")
-		assert.NoError(t, err)
-	}()
-	time.Sleep(10 * time.Millisecond)
+	serverAddr := startTestServer(t, server)
 
-	conn, err := net.Dial("tcp", "127.0.0.1:12368")
+	conn, err := net.Dial("tcp", serverAddr)
 	assert.NoError(t, err)
 
 	req := bytes.NewBuffer(nil)
@@ -819,6 +825,21 @@ func TestShutdown_WithListener(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("serve did not stop after Shutdown")
 	}
+}
+
+func TestShutdown_BeforeServe(t *testing.T) {
+	server := New(&Config{})
+	assert.NoError(t, server.Shutdown())
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+
+	err = server.serve(l)
+	assert.ErrorIs(t, err, net.ErrClosed)
+
+	// The listener passed in must have been closed.
+	_, err = l.Accept()
+	assert.ErrorIs(t, err, net.ErrClosed)
 }
 
 func TestListenAndServe_InvalidAddress(t *testing.T) {
