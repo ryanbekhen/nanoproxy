@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/ryanbekhen/nanoproxy/pkg/credential"
+	"github.com/ryanbekhen/nanoproxy/pkg/destguard"
 	"github.com/ryanbekhen/nanoproxy/pkg/resolver"
 	"github.com/ryanbekhen/nanoproxy/pkg/traffic"
 	"github.com/stretchr/testify/assert"
@@ -918,4 +919,48 @@ type mockRewriter struct{}
 
 func (m *mockRewriter) Rewrite(req *Request) *AddrSpec {
 	return req.DestAddr
+}
+
+func TestRequest_BlockedDestination(t *testing.T) {
+	dialed := false
+	guard := &destguard.Guard{ResolveHostnames: true}
+	s := &Server{
+		config: &Config{
+			Dial: guard.Wrap(func(network, addr string) (net.Conn, error) {
+				dialed = true
+				return nil, errors.New("should not dial")
+			}),
+		},
+	}
+
+	buf := bytes.NewBuffer(nil)
+	buf.Write([]byte{
+		Version,
+		CommandConnect.Uint8(),
+		0,
+		AddressTypeIPv4.Uint8(),
+		169, 254, 169, 254,
+	})
+	port := []byte{0, 0}
+	binary.BigEndian.PutUint16(port, uint16(80))
+	buf.Write(port)
+
+	resp := &MockConn{}
+	req, err := NewRequest(buf)
+	assert.NoError(t, err)
+
+	req.realAddr = req.DestAddr
+	err = s.testHandleConnect(resp, req)
+	assert.ErrorIs(t, err, destguard.ErrBlockedDestination)
+	assert.False(t, dialed)
+
+	expected := []byte{
+		Version,
+		StatusConnectionNotAllowed.Uint8(),
+		0,
+		AddressTypeIPv4.Uint8(),
+		0, 0, 0, 0,
+		0, 0,
+	}
+	assert.Equal(t, expected, resp.buf.Bytes())
 }

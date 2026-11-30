@@ -49,6 +49,19 @@ NanoProxy is configured entirely through environment variables. There is no conf
 |----------------|------|---------|---------------------------------------------------------------------------------------|
 | `NO_AUTH_MODE` | bool | `false` | Disable proxy auth, skip admin startup, and ignore `USER_STORE_PATH` (`true`/`false`) |
 
+### Destination Filtering
+
+| Variable                     | Type | Default | Description                                                                                                                                       |
+|------------------------------|------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ALLOW_PRIVATE_DESTINATIONS` | bool | `false` | Allow proxy clients to reach loopback, private (RFC1918/ULA), link-local (including cloud metadata `169.254.169.254`), and other internal ranges |
+
+By default both the HTTP and SOCKS5 frontends refuse connections to internal addresses, so proxy users cannot reach
+services on the proxy host (such as the admin console) or its private network. Hostnames are resolved once and the
+checked IP is the one dialed, which prevents DNS rebinding. Blocked requests get `403 Forbidden` (HTTP) or reply
+`0x02 connection not allowed by ruleset` (SOCKS5). Set `ALLOW_PRIVATE_DESTINATIONS=true` only if the proxy is meant to
+give trusted users access to an internal network. In Tor mode hostnames are passed to Tor unresolved (to avoid DNS
+leaks), and only literal IP destinations are checked.
+
 ### Tor Integration
 
 | Variable                | Type     | Default | Description                                                    |

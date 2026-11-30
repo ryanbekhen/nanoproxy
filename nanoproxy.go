@@ -14,6 +14,7 @@ import (
 	"github.com/ryanbekhen/nanoproxy/pkg/admin"
 	"github.com/ryanbekhen/nanoproxy/pkg/config"
 	"github.com/ryanbekhen/nanoproxy/pkg/credential"
+	"github.com/ryanbekhen/nanoproxy/pkg/destguard"
 	"github.com/ryanbekhen/nanoproxy/pkg/httpproxy"
 	"github.com/ryanbekhen/nanoproxy/pkg/resolver"
 	"github.com/ryanbekhen/nanoproxy/pkg/socks5"
@@ -99,6 +100,12 @@ func main() {
 			<-ch
 			logger.Fatal().Msg("Tor identity switcher stopped")
 		}()
+	}
+
+	if applyDestinationGuard(cfg, &httpConfig, &socks5Config, dnsResolver) {
+		logger.Info().Msg("Blocking proxy connections to loopback, private, and link-local destinations")
+	} else {
+		logger.Warn().Msg("ALLOW_PRIVATE_DESTINATIONS is enabled; proxy users can reach loopback, private, and link-local addresses")
 	}
 
 	if proxyCredentials != nil {
@@ -191,6 +198,37 @@ func buildCredentialStore(cfg *config.Config) (*credential.StaticCredentialStore
 	}
 
 	return credentials, userStore, nil
+}
+
+// applyDestinationGuard wraps both frontends' dialers so they refuse
+// loopback, private, link-local, and other internal destinations, unless
+// ALLOW_PRIVATE_DESTINATIONS is set. It reports whether the guard is active.
+func applyDestinationGuard(cfg *config.Config, httpConfig *httpproxy.Config, socks5Config *socks5.Config, res resolver.Resolver) bool {
+	if cfg.AllowPrivateDestinations {
+		return false
+	}
+
+	// In Tor mode hostnames are left for Tor to resolve, so no DNS leaks.
+	guard := &destguard.Guard{Resolver: res, ResolveHostnames: !cfg.TorEnabled}
+
+	if httpConfig.Dial == nil {
+		httpConfig.Dial = net.Dial
+	}
+	httpConfig.Dial = guard.Wrap(httpConfig.Dial)
+
+	socksDial := socks5Config.Dial
+	if socksDial == nil {
+		destTimeout := cfg.DestTimeout
+		if destTimeout == 0 {
+			destTimeout = 5 * time.Second
+		}
+		socksDial = func(network, addr string) (net.Conn, error) {
+			return net.DialTimeout(network, addr, destTimeout)
+		}
+	}
+	socks5Config.Dial = guard.Wrap(socksDial)
+
+	return true
 }
 
 func proxyCredentialsForMode(cfg *config.Config, credentials *credential.StaticCredentialStore) credential.Store {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/ryanbekhen/nanoproxy/pkg/credential"
+	"github.com/ryanbekhen/nanoproxy/pkg/destguard"
 	"github.com/ryanbekhen/nanoproxy/pkg/resolver"
 	"github.com/ryanbekhen/nanoproxy/pkg/traffic"
 )
@@ -147,6 +148,10 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 			Str("latency", fmt.Sprintf("%dms", latency)).
 			Err(err).
 			Msg("connect failed")
+		if errors.Is(err, destguard.ErrBlockedDestination) {
+			http.Error(w, "Forbidden: destination not allowed", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "Service unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -241,6 +246,10 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			Str("latency", fmt.Sprintf("%dms", latency)).
 			Err(err).
 			Msg("failed to connect to target")
+		if errors.Is(err, destguard.ErrBlockedDestination) {
+			http.Error(w, "Forbidden: destination not allowed", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "Bad gateway: failed to send request", http.StatusBadGateway)
 		return
 	}

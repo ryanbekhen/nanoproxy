@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/ryanbekhen/nanoproxy/pkg/destguard"
 	"github.com/ryanbekhen/nanoproxy/pkg/traffic"
 	"github.com/stretchr/testify/assert"
 )
@@ -726,4 +727,56 @@ func TestServer_HandleHTTP_WriteRequestError(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadGateway, rr.Code)
 	assert.Contains(t, rr.Body.String(), "Bad gateway: failed to send request")
+}
+
+func TestServer_BlockedDestination(t *testing.T) {
+	logger := zerolog.New(io.Discard)
+	dialed := false
+	guard := &destguard.Guard{
+		ResolveHostnames: true,
+		Resolver: resolverFunc(func(host string) (net.IP, error) {
+			return net.ParseIP("169.254.169.254"), nil
+		}),
+	}
+
+	server := New(&Config{
+		Logger:   &logger,
+		Resolver: guard.Resolver,
+		Dial: guard.Wrap(func(network, addr string) (net.Conn, error) {
+			dialed = true
+			return &MockNetConn{}, nil
+		}),
+	})
+
+	t.Run("CONNECT to loopback", func(t *testing.T) {
+		dialed = false
+		req := httptest.NewRequest(http.MethodConnect, "127.0.0.1:9090", nil)
+		rr := httptest.NewRecorder()
+		server.ServeHTTP(&MockHijacker{ResponseRecorder: rr}, req)
+
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.Contains(t, rr.Body.String(), "destination not allowed")
+		assert.False(t, dialed)
+	})
+
+	t.Run("CONNECT to hostname resolving to metadata IP", func(t *testing.T) {
+		dialed = false
+		req := httptest.NewRequest(http.MethodConnect, "metadata.internal:80", nil)
+		rr := httptest.NewRecorder()
+		server.ServeHTTP(&MockHijacker{ResponseRecorder: rr}, req)
+
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.False(t, dialed)
+	})
+
+	t.Run("forward HTTP to metadata IP", func(t *testing.T) {
+		dialed = false
+		req := httptest.NewRequest(http.MethodGet, "http://metadata.internal/latest/meta-data/", nil)
+		rr := httptest.NewRecorder()
+		server.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.Contains(t, rr.Body.String(), "destination not allowed")
+		assert.False(t, dialed)
+	})
 }

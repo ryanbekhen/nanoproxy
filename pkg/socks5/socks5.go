@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/ryanbekhen/nanoproxy/pkg/credential"
+	"github.com/ryanbekhen/nanoproxy/pkg/destguard"
 	"github.com/ryanbekhen/nanoproxy/pkg/resolver"
 	"github.com/ryanbekhen/nanoproxy/pkg/traffic"
 )
@@ -268,6 +269,13 @@ func (s *Server) handleConnect(conn net.Conn, req *Request, trafficSession *traf
 	req.Latency = time.Since(processStartTimestamp)
 
 	if err != nil {
+		if errors.Is(err, destguard.ErrBlockedDestination) {
+			if err := sendReply(conn, StatusConnectionNotAllowed.Uint8(), nil); err != nil {
+				return fmt.Errorf("%w: %w", ErrFailedToSendReply, err)
+			}
+			return err
+		}
+
 		msg := err.Error()
 		resp := StatusHostUnreachable
 		if strings.Contains(msg, "refused") {

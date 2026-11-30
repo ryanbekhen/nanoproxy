@@ -21,6 +21,8 @@ Guidance for Claude Code when working in this repository.
   optional DNS resolve -> relay.
 - HTTP flow (`pkg/httpproxy/httpproxy.go`): `ServeHTTP` dispatches `CONNECT` vs normal HTTP; hop-by-hop headers are
   stripped before forwarding.
+- Destination filtering (`pkg/destguard`) wraps both frontends' dialers and blocks loopback/private/link-local targets unless
+  `ALLOW_PRIVATE_DESTINATIONS=true`.
 - Tor mode (`TOR_ENABLED=true`) swaps dialers for both frontends (`pkg/tor/dial.go`) and runs identity switching (
   `pkg/tor/identity.go`).
 

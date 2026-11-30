@@ -246,6 +246,10 @@ export NO_AUTH_MODE=true
 
 When `NO_AUTH_MODE=true`, admin server is also automatically disabled and `USER_STORE_PATH` is ignored.
 
+By default the proxy refuses connections to loopback, private, and link-local destinations (including cloud metadata
+endpoints) to prevent SSRF. Set `ALLOW_PRIVATE_DESTINATIONS=true` only if trusted users need to reach an internal
+network through the proxy. See [docs/CONFIG.md](docs/CONFIG.md#destination-filtering).
+
 ## Logging
 
 NanoProxy logs all requests and responses to standard output, including SOCKS5 and HTTP Proxy traffic. To view logs for
