@@ -821,6 +821,21 @@ func TestShutdown_WithListener(t *testing.T) {
 	}
 }
 
+func TestShutdown_BeforeServe(t *testing.T) {
+	server := New(&Config{})
+	assert.NoError(t, server.Shutdown())
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+
+	err = server.serve(l)
+	assert.ErrorIs(t, err, net.ErrClosed)
+
+	// The listener passed in must have been closed.
+	_, err = l.Accept()
+	assert.ErrorIs(t, err, net.ErrClosed)
+}
+
 func TestListenAndServe_InvalidAddress(t *testing.T) {
 	server := New(&Config{})
 	err := server.ListenAndServe("tcp", "300.0.0.1:9999") // invalid IP

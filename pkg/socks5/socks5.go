@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -34,7 +35,10 @@ type Config struct {
 type Server struct {
 	config         *Config
 	authentication map[AuthType]Authenticator
-	listener       net.Listener
+
+	mu       sync.Mutex
+	listener net.Listener
+	closed   bool
 }
 
 func New(conf *Config) *Server {
@@ -84,15 +88,31 @@ func (s *Server) ListenAndServe(network, addr string) error {
 	return s.serve(l)
 }
 
+// Shutdown closes the listener so serve returns. It is safe to call
+// concurrently with ListenAndServe, including before the listener exists:
+// a server that has been shut down refuses to start serving.
 func (s *Server) Shutdown() error {
-	if s.listener != nil {
-		return s.listener.Close()
+	s.mu.Lock()
+	s.closed = true
+	l := s.listener
+	s.mu.Unlock()
+
+	if l != nil {
+		return l.Close()
 	}
 	return nil
 }
 
 func (s *Server) serve(l net.Listener) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = l.Close()
+		return net.ErrClosed
+	}
 	s.listener = l
+	s.mu.Unlock()
+
 	for {
 		conn, err := l.Accept()
 		if err != nil {
