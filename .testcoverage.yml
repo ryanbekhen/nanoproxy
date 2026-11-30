@@ -1,5 +1,4 @@
 profile: cover.out
-local-prefix: "github.com/ryanbekhen/nanoproxy"
 threshold:
   file: 60
   package: 60
